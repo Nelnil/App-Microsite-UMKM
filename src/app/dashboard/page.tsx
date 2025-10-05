@@ -4,173 +4,271 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Camera, Plus, Edit, Eye, LogOut, Trash2 } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
-import { logout } from '@/lib/auth';
-import { getMicrosites, deleteMicrosite } from '@/lib/storage';
-import { Microsite } from '@/types';
+import { useTranslation } from '@/contexts/LanguageContext';
+import LanguageSwitcher from '@/components/LanguageSwitcher';
+import { motion, AnimatePresence } from 'framer-motion';
+import { getUserMicrosites, deleteMicrosite } from '@/lib/microsite';
+import { useToast } from '@/contexts/ToastContext';
 
 export default function DashboardPage() {
-  const { user, setUser, loading } = useAuth();
+  const { user, loading, signOut } = useAuth();
   const router = useRouter();
-  const [microsites, setMicrosites] = useState<Microsite[]>([]);
+  const { t } = useTranslation();
+  const [microsites, setMicrosites] = useState<any[]>([]);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const { success, error, warning } = useToast();
 
-  // ✅ Animasi halaman masuk
-  const [fadeIn, setFadeIn] = useState(false);
-
+  // Redirect jika belum login
   useEffect(() => {
+    // Hanya redirect jika loading selesai DAN user null
     if (!loading && !user) {
-      router.push('/');
-    } else if (user) {
-      setFadeIn(true); // aktifkan animasi setelah user ready
+      router.push('/login');
     }
   }, [user, loading, router]);
 
+  // Load microsites dari Supabase - UPDATED
   useEffect(() => {
     if (user) {
-      const sites = getMicrosites(user.id);
-      setMicrosites(sites);
+      loadMicrosites();
     }
   }, [user]);
 
-  const handleLogout = () => {
-    logout();
-    setUser(null);
-
-    // Tambah class animasi keluar
-    document.body.classList.add("page-exit");
-
-    setTimeout(() => {
-      document.body.classList.remove("page-exit");
-      router.push('/');
-    }, 300); // durasi animasi, sesuaikan dengan CSS kamu
+  const loadMicrosites = async () => {
+    if (!user) return;
+    const data = await getUserMicrosites(user.id);
+    setMicrosites(data);
   };
 
-  const handleDelete = (id: string) => {
-    if (confirm('Hapus microsite ini?') && user) {
-      deleteMicrosite(user.id, id);
-      const sites = getMicrosites(user.id);
-      setMicrosites(sites);
+  const handleLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      await signOut();
+      router.push('/');
+    } catch (error) {
+      console.error('Error logout:', error);
+      setIsLoggingOut(false);
     }
   };
 
-  // ✅ Loading screen
+  const handleDelete = async (id: string) => {
+    if (!confirm(t('dashboard.card.confirmDelete'))) return;
+    
+    const result = await deleteMicrosite(id, user!.id);
+    
+    if (result.success) {
+      success('Microsite Dihapus', 'Microsite berhasil dihapus');
+      await loadMicrosites();
+    } else {
+      error('Gagal Menghapus', result.error);
+    }
+  };
+  
+  // Loading screen
   if (loading) {
-    return (
-    
-        <div className="text-center">
-          <div className="w-12 h-12 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p className="text-gray-600">Loading...</p>
-        </div>
-    
+  return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="w-12 h-12 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+      </div>
     );
   }
 
-  if (!user) return null;
+  // JANGAN render apapun jika user null (akan redirect)
+  if (!user) {
+    return null;
+  }
 
   return (
-    <div
-      className={`min-h-screen bg-gray-50 transition-all duration-500 ${
-        fadeIn ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
-      }`}
+    <motion.div
+      className="min-h-screen bg-gray-50"
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
     >
       {/* NAVBAR */}
       <nav className="bg-white border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
-            <div className="flex items-center gap-3">
+            <motion.div
+              className="flex items-center gap-3"
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.4, delay: 0.1 }}
+            >
               <div className="w-10 h-10 bg-emerald-600 rounded-xl flex items-center justify-center">
                 <Camera className="w-5 h-5 text-white" />
               </div>
               <div>
                 <h1 className="text-lg font-bold text-gray-800">Microsite Builder</h1>
-                <p className="text-xs text-gray-500">Halo, {user.name}</p>
+                <p className="text-xs text-gray-500">
+                  {t('dashboard.hello')}, {user.name}
+                </p>
               </div>
+            </motion.div>
+
+            <div className="flex items-center gap-4">
+              <LanguageSwitcher />
+
+              <motion.button
+                onClick={handleLogout}
+                disabled={isLoggingOut}
+                className="flex items-center gap-2 px-4 py-2 text-gray-600 hover:text-gray-800 transition disabled:opacity-50"
+                whileHover={{ scale: isLoggingOut ? 1 : 1.05 }}
+                whileTap={{ scale: isLoggingOut ? 1 : 0.95 }}
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.4, delay: 0.1 }}
+              >
+                {isLoggingOut ? (
+                  <div className="w-4 h-4 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin" />
+                ) : (
+                  <LogOut className="w-4 h-4" />
+                )}
+                <span className="hidden sm:inline">{t('dashboard.logout')}</span>
+              </motion.button>
             </div>
-            <button
-              onClick={handleLogout}
-              className="flex items-center gap-2 px-4 py-2 text-gray-600 hover:text-gray-800 transition"
-            >
-              <LogOut className="w-4 h-4" />
-              <span className="hidden sm:inline">Keluar</span>
-            </button>
           </div>
         </div>
       </nav>
 
       {/* CONTENT */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="flex justify-between items-center mb-8">
+        <motion.div
+          className="flex justify-between items-center mb-8"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.2 }}
+        >
           <div>
-            <h2 className="text-2xl font-bold text-gray-800">Microsite Saya</h2>
-            <p className="text-gray-600 mt-1">{microsites.length} microsite telah dibuat</p>
+            <h2 className="text-2xl font-bold text-gray-800">{t('dashboard.myMicrosites')}</h2>
+            <p className="text-gray-600 mt-1">
+              {microsites.length} {t('dashboard.micrositesCount')}
+            </p>
           </div>
-          <button
+          <motion.button
             onClick={() => router.push('/create')}
             className="flex items-center gap-2 bg-emerald-600 text-white px-6 py-3 rounded-xl font-medium hover:bg-emerald-700 transition shadow-lg shadow-emerald-200"
+            whileHover={{ scale: 1.05, y: -2 }}
+            whileTap={{ scale: 0.95 }}
           >
             <Plus className="w-5 h-5" />
-            Buat Microsite
-          </button>
-        </div>
+            {t('dashboard.createMicrosite')}
+          </motion.button>
+        </motion.div>
 
-        {microsites.length === 0 ? (
-          <div className="bg-white rounded-2xl shadow-sm p-12 text-center">
-            <div className="w-20 h-20 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-4">
-              <Camera className="w-10 h-10 text-emerald-600" />
-            </div>
-            <h3 className="text-xl font-semibold text-gray-800 mb-2">Belum Ada Microsite</h3>
-            <p className="text-gray-600 mb-6">Mulai buat microsite pertama Anda untuk bisnis UMKM</p>
-            <button
-              onClick={() => router.push('/create')}
-              className="inline-flex items-center gap-2 bg-emerald-600 text-white px-6 py-3 rounded-xl font-medium hover:bg-emerald-700 transition"
+        <AnimatePresence mode="wait">
+          {microsites.length === 0 ? (
+            <motion.div
+              key="empty"
+              className="bg-white rounded-2xl shadow-sm p-12 text-center"
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              transition={{ duration: 0.4, delay: 0.3 }}
             >
-              <Plus className="w-5 h-5" />
-              Buat Microsite Pertama
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {microsites.map((site) => (
-              <div key={site.id} className="bg-white rounded-2xl shadow-sm hover:shadow-md transition overflow-hidden">
-                <div className="aspect-video bg-gradient-to-br from-emerald-400 to-teal-500 relative">
-                  {site.gallery?.[0] ? (
-                    <img src={site.gallery[0]} alt={site.businessName} className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center">
-                      <Camera className="w-12 h-12 text-white opacity-50" />
-                    </div>
-                  )}
-                </div>
-                <div className="p-6">
-                  <h3 className="text-lg font-bold text-gray-800 mb-2 truncate">{site.businessName}</h3>
-                  <p className="text-sm text-gray-600 mb-4 line-clamp-2">{site.description}</p>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => router.push(`/view?id=${site.id}`)}
-                      className="flex-1 flex items-center justify-center gap-2 bg-emerald-50 text-emerald-600 px-4 py-2 rounded-xl font-medium hover:bg-emerald-100 transition"
-                    >
-                      <Eye className="w-4 h-4" />
-                      Lihat
-                    </button>
-                    <button
-                      onClick={() => router.push(`/create?id=${site.id}`)}
-                      className="flex-1 flex items-center justify-center gap-2 bg-gray-100 text-gray-700 px-4 py-2 rounded-xl font-medium hover:bg-gray-200 transition"
-                    >
-                      <Edit className="w-4 h-4" />
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => handleDelete(site.id)}
-                      className="bg-red-50 text-red-600 px-3 py-2 rounded-xl hover:bg-red-100 transition"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+              <motion.div
+                className="w-20 h-20 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-4"
+                animate={{
+                  scale: [1, 1.1, 1],
+                }}
+                transition={{
+                  duration: 2,
+                  repeat: Infinity,
+                  ease: "easeInOut",
+                }}
+              >
+                <Camera className="w-10 h-10 text-emerald-600" />
+              </motion.div>
+              <h3 className="text-xl font-semibold text-gray-800 mb-2">
+                {t('dashboard.empty.title')}
+              </h3>
+              <p className="text-gray-600 mb-6">
+                {t('dashboard.empty.subtitle')}
+              </p>
+              <motion.button
+                onClick={() => router.push('/create')}
+                className="inline-flex items-center gap-2 bg-emerald-600 text-white px-6 py-3 rounded-xl font-medium hover:bg-emerald-700 transition"
+                whileHover={{ scale: 1.05, y: -2 }}
+                whileTap={{ scale: 0.95 }}
+              >
+                <Plus className="w-5 h-5" />
+                {t('dashboard.empty.button')}
+              </motion.button>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="grid"
+              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.4, delay: 0.3 }}
+            >
+              {microsites.map((site, index) => (
+                <motion.div
+                  key={site.id}
+                  className="bg-white rounded-2xl shadow-sm hover:shadow-md transition overflow-hidden"
+                  initial={{ opacity: 0, y: 30 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    duration: 0.4,
+                    delay: 0.3 + index * 0.1,
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
+                  whileHover={{ y: -5, scale: 1.02 }}
+                >
+                  <div className="aspect-video bg-gradient-to-br from-emerald-400 to-teal-500 relative overflow-hidden">
+                    {site.banner_url ? (
+                      <motion.img
+                        src={site.banner_url}
+                        alt={site.business_name}
+                        className="w-full h-full object-cover"
+                        initial={{ scale: 1.1 }}
+                        animate={{ scale: 1 }}
+                        transition={{ duration: 0.6 }}
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center">
+                        <Camera className="w-12 h-12 text-white opacity-50" />
+                      </div>
+                    )}
                   </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+                  <div className="p-6">
+                    <h3 className="text-lg font-bold text-gray-800 mb-2 truncate">{site.business_name}</h3>
+                    <p className="text-sm text-gray-600 mb-4 line-clamp-2">{site.description}</p>
+                    <div className="flex gap-2">
+                      <motion.button
+                        onClick={() => router.push(`/${site.slug}`)}
+                        className="flex-1 flex items-center justify-center gap-2 bg-emerald-50 text-emerald-600 px-4 py-2 rounded-xl font-medium hover:bg-emerald-100 transition"
+                        whileHover={{ scale: 1.05 }}
+                        whileTap={{ scale: 0.95 }}
+                      >
+                        <Eye className="w-4 h-4" />
+                        {t('dashboard.card.view')}
+                      </motion.button>
+                      <motion.button
+                        onClick={() => router.push(`/create?id=${site.id}`)}
+                        className="flex-1 flex items-center justify-center gap-2 bg-gray-100 text-gray-700 px-4 py-2 rounded-xl font-medium hover:bg-gray-200 transition"
+                        whileHover={{ scale: 1.05 }}
+                        whileTap={{ scale: 0.95 }}
+                      >
+                        <Edit className="w-4 h-4" />
+                        {t('dashboard.card.edit')}
+                      </motion.button>
+                      <motion.button
+                        onClick={() => handleDelete(site.id)}
+                        className="bg-red-50 text-red-600 px-3 py-2 rounded-xl hover:bg-red-100 transition"
+                        whileHover={{ scale: 1.1, rotate: 5 }}
+                        whileTap={{ scale: 0.9 }}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </motion.button>
+                    </div>
+                  </div>
+                </motion.div>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
-    </div>
+    </motion.div>
   );
 }
