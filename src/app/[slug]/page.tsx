@@ -3,7 +3,8 @@
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { getMicrositeBySlug, incrementProductViews } from '@/lib/microsite';
+import { getUmkmBySlug } from '@/lib/api/umkm'; // GANTI INI
+import { getAvailableProductsBySlug } from '@/lib/api/products'; // GANTI INI
 import { 
   Camera, 
   MessageCircle, 
@@ -17,30 +18,42 @@ import {
   Store
 } from 'lucide-react';
 
+// Update interface sesuai yang kita punya
 interface Product {
-  id: string;
+  id?: string;
+  umkm_id: string;
+  category_id?: string;
   name: string;
+  description?: string;
   price: number;
+  discount_price?: number;
   stock: number;
-  description: string;
-  category_id: string | null;
-  image_url: string | null;
-  views: number;
+  image_url?: string;
+  images?: string[];
+  is_available: boolean;
+  views?: number;
+  created_at?: string;
+  updated_at?: string;
 }
 
 interface MicrositeData {
+  id?: string;
+  user_id: string;
   business_name: string;
-  description: string;
-  owner_name: string;
-  phone: string;
-  whatsapp: string;
-  address: string;
-  instagram: string;
-  email: string;
-  logo_url: string | null;
-  banner_url: string | null;
-  products: Product[];
   slug: string;
+  description?: string;
+  owner_name?: string;
+  phone: string;
+  email?: string;
+  address?: string;
+  city?: string;
+  province?: string;
+  logo_url?: string;
+  banner_url?: string;
+  whatsapp?: string;
+  instagram?: string;
+  facebook?: string;
+  is_active?: boolean;
 }
 
 export default function PublicMicrositePage() {
@@ -49,6 +62,7 @@ export default function PublicMicrositePage() {
   const slug = params.slug as string;
   
   const [microsite, setMicrosite] = useState<MicrositeData | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [shareSuccess, setShareSuccess] = useState(false);
@@ -59,19 +73,27 @@ export default function PublicMicrositePage() {
 
   const loadMicrosite = async () => {
     setLoading(true);
-    const data = await getMicrositeBySlug(slug);
-    setMicrosite(data);
+    
+    // Get UMKM data
+    const umkmResult = await getUmkmBySlug(slug);
+    
+    if (umkmResult.success && umkmResult.data) {
+      setMicrosite(umkmResult.data);
+      
+      // Get products
+      const productsResult = await getAvailableProductsBySlug(slug);
+      if (productsResult.success && productsResult.data) {
+        setProducts(productsResult.data);
+      }
+    }
+    
     setLoading(false);
   };
 
-  // Increment view counter
-  const handleViewProduct = async (product: Product) => {
+  // Increment view counter (simple client-side tracking)
+  const handleViewProduct = (product: Product) => {
     setSelectedProduct(product);
-    if (product.id) {
-      await incrementProductViews(product.id);
-      // Reload to update view count
-      await loadMicrosite();
-    }
+    // TODO: Bisa tambahin API call untuk increment views kalau mau
   };
 
   // WhatsApp Order
@@ -85,7 +107,7 @@ export default function PublicMicrositePage() {
     }
     
     const phone = microsite.whatsapp || microsite.phone;
-    const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+    const whatsappUrl = `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`;
     window.open(whatsappUrl, '_blank');
   };
 
@@ -104,7 +126,6 @@ export default function PublicMicrositePage() {
         console.log('Share cancelled');
       }
     } else {
-      // Fallback: Copy to clipboard
       navigator.clipboard.writeText(url);
       setShareSuccess(true);
       setTimeout(() => setShareSuccess(false), 2000);
@@ -144,7 +165,6 @@ export default function PublicMicrositePage() {
     <div className="min-h-screen bg-gray-50">
       {/* Hero Section with Banner */}
       <section className="relative">
-        {/* Banner */}
         <div className="w-full h-64 bg-gradient-to-r from-emerald-500 to-teal-600 relative overflow-hidden">
           {microsite.banner_url ? (
             <img 
@@ -158,11 +178,9 @@ export default function PublicMicrositePage() {
             </div>
           )}
           
-          {/* Overlay gradient */}
           <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
         </div>
 
-        {/* Profile Card */}
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
           <motion.div
             className="relative -mt-20 bg-white rounded-3xl shadow-xl p-8"
@@ -171,7 +189,6 @@ export default function PublicMicrositePage() {
             transition={{ duration: 0.6 }}
           >
             <div className="flex flex-col md:flex-row gap-6 items-start md:items-center">
-              {/* Logo */}
               <div className="flex-shrink-0">
                 {microsite.logo_url ? (
                   <img 
@@ -186,7 +203,6 @@ export default function PublicMicrositePage() {
                 )}
               </div>
 
-              {/* Info */}
               <div className="flex-1">
                 <h1 className="text-3xl md:text-4xl font-bold text-gray-900 mb-2">
                   {microsite.business_name}
@@ -232,14 +248,14 @@ export default function PublicMicrositePage() {
             <h2 className="text-2xl font-bold text-gray-900">Produk Kami</h2>
           </div>
 
-          {microsite.products.length === 0 ? (
+          {products.length === 0 ? (
             <div className="text-center py-16 bg-white rounded-2xl">
               <Camera className="w-16 h-16 text-gray-300 mx-auto mb-4" />
               <p className="text-gray-500">Belum ada produk tersedia</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {microsite.products.map((product, index) => (
+              {products.map((product, index) => (
                 <motion.div
                   key={product.id}
                   className="bg-white rounded-2xl shadow-sm hover:shadow-lg transition-all overflow-hidden group cursor-pointer"
@@ -249,7 +265,6 @@ export default function PublicMicrositePage() {
                   whileHover={{ y: -5 }}
                   onClick={() => handleViewProduct(product)}
                 >
-                  {/* Product Image */}
                   <div className="aspect-square bg-gray-100 relative overflow-hidden">
                     {product.image_url ? (
                       <img 
@@ -263,16 +278,16 @@ export default function PublicMicrositePage() {
                       </div>
                     )}
 
-                    {/* View Count */}
-                    <div className="absolute top-3 right-3">
-                      <span className="bg-black/60 backdrop-blur-sm px-2 py-1 rounded-full text-xs font-medium text-white flex items-center gap-1">
-                        <Eye className="w-3 h-3" />
-                        {product.views}
-                      </span>
-                    </div>
+                    {product.views !== undefined && (
+                      <div className="absolute top-3 right-3">
+                        <span className="bg-black/60 backdrop-blur-sm px-2 py-1 rounded-full text-xs font-medium text-white flex items-center gap-1">
+                          <Eye className="w-3 h-3" />
+                          {product.views}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
-                  {/* Product Info */}
                   <div className="p-5">
                     <h3 className="font-bold text-gray-900 text-lg mb-2 line-clamp-2 group-hover:text-emerald-600 transition-colors">
                       {product.name}
@@ -321,9 +336,8 @@ export default function PublicMicrositePage() {
             <h2 className="text-2xl font-bold text-gray-900 mb-8 text-center">Hubungi Kami</h2>
             
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-              {/* WhatsApp */}
               <a
-                href={`https://wa.me/${microsite.whatsapp || microsite.phone}`}
+                href={`https://wa.me/${(microsite.whatsapp || microsite.phone).replace(/\D/g, '')}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center gap-3 p-4 bg-green-50 rounded-xl hover:bg-green-100 transition group"
@@ -337,10 +351,9 @@ export default function PublicMicrositePage() {
                 </div>
               </a>
 
-              {/* Instagram */}
               {microsite.instagram && (
                 <a
-                  href={`https://instagram.com/${microsite.instagram}`}
+                  href={`https://instagram.com/${microsite.instagram.replace('@', '')}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center gap-3 p-4 bg-pink-50 rounded-xl hover:bg-pink-100 transition group"
@@ -349,13 +362,12 @@ export default function PublicMicrositePage() {
                   <div>
                     <p className="text-sm text-gray-600">Instagram</p>
                     <p className="font-semibold text-gray-900 group-hover:text-pink-600 transition text-sm">
-                      @{microsite.instagram}
+                      @{microsite.instagram.replace('@', '')}
                     </p>
                   </div>
                 </a>
               )}
 
-              {/* Email */}
               {microsite.email && (
                 <a
                   href={`mailto:${microsite.email}`}
@@ -371,7 +383,6 @@ export default function PublicMicrositePage() {
                 </a>
               )}
 
-              {/* Address */}
               {microsite.address && (
                 <div className="flex items-center gap-3 p-4 bg-gray-50 rounded-xl">
                   <MapPin className="w-8 h-8 text-gray-600" />
@@ -388,7 +399,6 @@ export default function PublicMicrositePage() {
         </div>
       </section>
 
-      {/* Footer */}
       <footer className="bg-gray-900 text-white py-8">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <p className="text-gray-400">
@@ -423,11 +433,9 @@ export default function PublicMicrositePage() {
               )}
               <div className="p-6">
                 <div className="flex items-start justify-between mb-4">
-                  <div>
-                    <h3 className="text-2xl font-bold text-gray-900 mb-2">
-                      {selectedProduct.name}
-                    </h3>
-                  </div>
+                  <h3 className="text-2xl font-bold text-gray-900 mb-2">
+                    {selectedProduct.name}
+                  </h3>
                   <button
                     onClick={() => setSelectedProduct(null)}
                     className="text-gray-400 hover:text-gray-600"
@@ -447,12 +455,14 @@ export default function PublicMicrositePage() {
                     </p>
                     <p className="text-sm text-gray-500">Stok tersedia: {selectedProduct.stock}</p>
                   </div>
-                  <div className="text-right">
-                    <p className="text-sm text-gray-500 flex items-center gap-1">
-                      <Eye className="w-4 h-4" />
-                      {selectedProduct.views} views
-                    </p>
-                  </div>
+                  {selectedProduct.views !== undefined && (
+                    <div className="text-right">
+                      <p className="text-sm text-gray-500 flex items-center gap-1">
+                        <Eye className="w-4 h-4" />
+                        {selectedProduct.views} views
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 <motion.button
