@@ -35,16 +35,24 @@ function generateSlug(businessName: string): string {
     .trim();
 }
 
-async function generateUniqueSlug(businessName: string): Promise<string> {
+// UPDATED: Tambahin parameter excludeId yang optional
+async function generateUniqueSlug(businessName: string, excludeId?: string): Promise<string> {
   const supabase = createClient();
   let slug = generateSlug(businessName);
   let counter = 1;
 
   while (true) {
-    const { data } = await supabase
+    let query = supabase
       .from('umkm_profiles')
       .select('id')
       .eq('slug', slug);
+
+    // Exclude current UMKM saat update
+    if (excludeId) {
+      query = query.neq('id', excludeId);
+    }
+
+    const { data } = await query;
 
     if (!data || data.length === 0) break;
 
@@ -67,6 +75,7 @@ export async function createUmkmProfile(
       return { success: false, error: 'User tidak terautentikasi' };
     }
 
+    // FIXED: Panggil tanpa parameter kedua (undefined otomatis)
     const slug = await generateUniqueSlug(data.business_name);
 
     const { data: umkm, error } = await supabase
@@ -83,7 +92,6 @@ export async function createUmkmProfile(
     if (error) {
       console.error('Create UMKM error:', error);
       
-      // Handle unique constraint violation
       if (error.code === '23505') {
         return { success: false, error: 'Anda sudah memiliki profil UMKM' };
       }
@@ -104,12 +112,11 @@ export async function getUmkmByUserId(userId: string): Promise<ApiResponse<UmkmP
     
     console.log('Getting UMKM for userId:', userId);
     
-    // Ganti .single() jadi ambil array terus ambil index [0]
     const { data, error } = await supabase
       .from('umkm_profiles')
       .select('*')
       .eq('user_id', userId)
-      .order('created_at', { ascending: false }) // Ambil yang paling baru
+      .order('created_at', { ascending: false })
       .limit(1);
 
     console.log('Query result:', { data, error });
@@ -122,7 +129,7 @@ export async function getUmkmByUserId(userId: string): Promise<ApiResponse<UmkmP
       return { success: false, error: 'Profil UMKM belum dibuat' };
     }
 
-    return { success: true, data: data[0] }; // Ambil item pertama
+    return { success: true, data: data[0] };
   } catch (error) {
     console.error('Get UMKM exception:', error);
     return { success: false, error: 'Gagal mengambil data UMKM' };
@@ -152,5 +159,73 @@ export async function getUmkmBySlug(slug: string): Promise<ApiResponse<UmkmProfi
   } catch (error) {
     console.error('Get UMKM by slug exception:', error);
     return { success: false, error: 'Gagal mengambil data UMKM' };
+  }
+}
+
+export async function updateUmkmProfile(
+  id: string,
+  data: Partial<UmkmProfile>
+): Promise<ApiResponse<UmkmProfile>> {
+  try {
+    const supabase = createClient();
+    
+    const updateData = { ...data };
+    delete updateData.id;
+    delete updateData.user_id;
+    
+    // Jika business_name berubah, generate slug baru dengan excludeId
+    if (data.business_name) {
+      const newSlug = await generateUniqueSlug(data.business_name, id);
+      updateData.slug = newSlug;
+    }
+
+    const { data: umkm, error } = await supabase
+      .from('umkm_profiles')
+      .update(updateData)
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error) {
+      console.error('Update UMKM error:', error);
+      return { success: false, error: error.message };
+    }
+
+    return { success: true, data: umkm };
+  } catch (error) {
+    console.error('Update UMKM exception:', error);
+    return { success: false, error: 'Gagal mengupdate profil UMKM' };
+  }
+}
+
+export async function deleteUmkmProfile(id: string): Promise<ApiResponse> {
+  try {
+    const supabase = createClient();
+
+    // Delete semua produk dulu
+    const { error: productsError } = await supabase
+      .from('products')
+      .delete()
+      .eq('umkm_id', id);
+
+    if (productsError) {
+      console.error('Delete products error:', productsError);
+    }
+
+    // Delete UMKM
+    const { error } = await supabase
+      .from('umkm_profiles')
+      .delete()
+      .eq('id', id);
+
+    if (error) {
+      console.error('Delete UMKM error:', error);
+      return { success: false, error: error.message };
+    }
+
+    return { success: true };
+  } catch (error) {
+    console.error('Delete UMKM exception:', error);
+    return { success: false, error: 'Gagal menghapus UMKM' };
   }
 }
