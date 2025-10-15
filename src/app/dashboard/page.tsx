@@ -245,7 +245,7 @@ export default function DashboardPage() {
                         {t('dashboard.card.view')}
                       </motion.button>
                       <motion.button
-                        onClick={() => router.push(`/create?id=${site.id}`)}
+                        onClick={() => router.push(`/dashboard/edit/${site.id}`)}
                         className="flex-1 flex items-center justify-center gap-2 bg-gray-100 text-gray-700 px-4 py-2 rounded-xl font-medium hover:bg-gray-200 transition"
                         whileHover={{ scale: 1.05 }}
                         whileTap={{ scale: 0.95 }}

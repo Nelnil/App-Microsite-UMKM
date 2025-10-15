@@ -176,6 +176,36 @@ export const getUserMicrosites = async (userId: string) => {
   }
 };
 
+export const getMicrositeById = async (id: string, userId: string) => {
+  try {
+    const { data: micrositeData, error: micrositeError } = await supabase
+      .from('umkm_profiles')
+      .select('*')
+      .eq('id', id)
+      .eq('user_id', userId) // Security: only owner can access
+      .single();
+
+    if (micrositeError) throw micrositeError;
+
+    // Get products
+    const { data: productsData, error: productsError } = await supabase
+      .from('products')
+      .select('*')
+      .eq('umkm_id', id)
+      .order('created_at', { ascending: false });
+
+    if (productsError) throw productsError;
+
+    return {
+      ...micrositeData,
+      products: productsData || []
+    };
+  } catch (error) {
+    console.error('Get microsite by ID error:', error);
+    return null;
+  }
+};
+
 // Get microsite by slug (for public view)
 export const getMicrositeBySlug = async (slug: string) => {
   try {
@@ -242,5 +272,88 @@ export const incrementProductViews = async (productId: string) => {
     if (error) throw error;
   } catch (error) {
     console.error('Increment views error:', error);
+  }
+};
+
+export const updateMicrosite = async (
+  id: string,
+  data: MicrositeData,
+  userId: string,
+  products: Product[]
+): Promise<{ success: boolean; error?: string }> => {
+  try {
+    // 1. Upload new images if exists
+    let logoUrl = data.logo_url;
+    let bannerUrl = data.banner_url;
+
+    if (data.logo_url && data.logo_url.startsWith('data:')) {
+      logoUrl = await uploadImage(data.logo_url, 'logos', userId);
+    }
+
+    if (data.banner_url && data.banner_url.startsWith('data:')) {
+      bannerUrl = await uploadImage(data.banner_url, 'banners', userId);
+    }
+
+    // 2. Update microsite
+    const { error: micrositeError } = await supabase
+      .from('umkm_profiles')
+      .update({
+        business_name: data.business_name,
+        description: data.description,
+        owner_name: data.owner_name,
+        phone: data.phone,
+        whatsapp: data.phone,
+        address: data.address,
+        instagram: data.instagram,
+        email: data.email,
+        logo_url: logoUrl,
+        banner_url: bannerUrl,
+      })
+      .eq('id', id)
+      .eq('user_id', userId); // Security: only owner can update
+
+    if (micrositeError) throw micrositeError;
+
+    // 3. Delete all old products
+    await supabase
+      .from('products')
+      .delete()
+      .eq('umkm_id', id);
+
+    // 4. Insert new products
+    if (products.length > 0) {
+      const productsToInsert = await Promise.all(
+        products.map(async (product) => {
+          let productImageUrl = product.image_url;
+          
+          if (product.image_url && product.image_url.startsWith('data:')) {
+            productImageUrl = await uploadImage(product.image_url, 'products', userId);
+          }
+
+          return {
+            umkm_id: id,
+            name: product.name,
+            price: product.price,
+            stock: product.stock,
+            description: product.description,
+            category_id: null,
+            image_url: productImageUrl,
+            is_available: true,
+            views: 0
+          };
+        })
+      );
+
+      const { error: productsError } = await supabase
+        .from('products')
+        .insert(productsToInsert);
+
+      if (productsError) throw productsError;
+    }
+
+    return { success: true };
+  } catch (error: any) {
+    console.error('Update microsite error:', error);
+    return { success: false, error: error.message };
   }
 };
